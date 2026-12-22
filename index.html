@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="nl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Punt voor punt</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f5ef;color:#203b3a;font:16px system-ui;--ink:#235e58;--line:#83bdb0}
+header,section,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+header{max-width:970px;margin:auto;padding:22px}
+b{display:flex;align-items:center;gap:10px;font-size:19px;letter-spacing:-.7px}
+button,select{font:600 14px system-ui;cursor:pointer;color:var(--ink);border:1px solid #d5dfd9;border-radius:14px;background:#fff;padding:11px 15px}
+button:hover,select:hover{background:color-mix(in srgb,var(--line) 18%,white)}
+button:disabled{opacity:.48;cursor:default}
+main{text-align:center;width:min(94%,490px);margin:1vh auto}
+h1{font:normal clamp(31px,5vw,43px) Georgia;letter-spacing:-1.6px;margin:0}
+p{line-height:1.55;color:#536663;margin:10px auto 21px;font-size:15px}
+article,dialog{border:1px solid #dfe4dc;background:white;border-radius:26px;padding:clamp(13px,3vw,24px);box-shadow:0 12px 38px #243a3210}
+section{margin-bottom:16px;font-weight:650}
+small{font-size:13px;color:#57706a}
+#board{width:100%;display:block;touch-action:none;user-select:none;cursor:crosshair;border-radius:17px;border:2px solid var(--ink);background:#fcfcf9}
+footer{margin:15px 0;font-size:14px;color:var(--ink);font-weight:600}
+nav button{flex:1;padding:12px 2px}
+.primary,.primary:hover{background:var(--ink);color:white}
+dialog{width:min(360px,92%);color:inherit;text-align:center}
+dialog::backdrop{background:#19393255;backdrop-filter:blur(4px)}
+dialog button{display:block;width:100%;margin:8px auto}
+h2{margin:6px 0 16px}
+i{display:inline-block;width:17px;height:17px;border-radius:50%;vertical-align:middle;margin-right:8px}
+@media(max-height:780px){header{padding:10px 16px}main{width:min(94%,420px)}p{margin:6px auto 12px}article{padding:14px}}
+</style>
+<header><b><svg width="37" height="37" viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="var(--ink)"/><path d="M10 12H29V28H10" stroke="var(--line)" stroke-width="5" fill="none"/><g fill="white"><circle cx="10" cy="12" r="4"/><circle cx="29" cy="12" r="4"/><circle cx="10" cy="28" r="4"/></g></svg>Punt voor punt</b><button onclick="colors.showModal()"><i style="background:var(--line)"></i>Kleuren</button></header>
+<main>
+<h1>Verbind de punten</h1>
+<p>Ga van 1 naar het laatste getal in de juiste volgorde.<br>Vul elk vakje één keer, horizontaal of verticaal.</p>
+<article>
+<section><select id="level" aria-label="Moeilijkheidsgraad"></select><span id="number"></span></section>
+<svg id="board" tabindex="0" aria-label="Puzzelveld. Gebruik de pijltjestoetsen om te bewegen." ></svg>
+<footer><span id="msg" role="status"></span><small id="count"></small></footer>
+<nav><button id="undo">↶ Terug</button><button id="reset">Opnieuw</button><button class="primary" id="action">Hint</button></nav>
+</article><p id="note">Speel door te slepen, te tikken of met de pijltjestoetsen.</p>
+</main>
+<dialog id="choose"><h2>Kies je niveau</h2></dialog>
+<dialog id="colors"><h2>Kies je kleuren</h2><div id="themes"></div><button onclick="colors.close()">Sluiten</button></dialog>
+<script>
+const $=id=>document.getElementById(id)
+const names=['Heel makkelijk','Makkelijk','Gemiddeld','Moeilijk','Expert']
+const palettes=[['Salie','#235e58','#83bdb0'],['Zee','#27547c','#8fbfe4'],['Lavendel','#624a89','#baa6de'],['Terracotta','#8c462f','#e7a282'],['Grafiet','#27323a','#a5b0b7']]
+let state={level:0,color:0,games:[]},fresh=true
+try{let saved=localStorage.getItem('punt-v1');if(saved){state=JSON.parse(saved);fresh=false}}catch{}
+function save(){
+ try{localStorage.setItem('punt-v1',JSON.stringify(state))}
+ catch{$('note').textContent='Opslaan is uitgeschakeld in deze browser.'}
+}
+function theme(i){
+ state.color=i
+ document.body.style.setProperty('--ink',palettes[i][1])
+ document.body.style.setProperty('--line',palettes[i][2])
+}
+palettes.forEach(([name,dark,light],i)=>{
+ let b=document.createElement('button')
+ b.innerHTML='<i style="background:linear-gradient(90deg,'+dark+' 50%,'+light+' 50%)"></i>'+name
+ b.onclick=()=>{theme(i);save();$('colors').close()}
+ $('themes').append(b)
+})
+let n,g,path,marks,solution,drag=false
+const x=i=>i%n,y=i=>Math.floor(i/n)
+const near=(a,b)=>Math.abs(x(a)-x(b))+Math.abs(y(a)-y(b))===1
+// Reverse the tail at a neighbour of the endpoint to shuffle a full route.
+function generate(num){
+ let seed=(num*71237+n*97)>>>0
+ const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+ let route=Array.from({length:n*n},(_,i)=>y(i)*n+(y(i)%2?n-1-x(i):x(i)))
+ for(let k=0;k<n*n*10;k++){
+  if(random()<.5)route.reverse()
+  let options=route.slice(0,-2).filter(v=>near(v,route.at(-1)))
+  if(options.length){
+   let j=route.indexOf(options[Math.floor(random()*options.length)])+1
+   route.push(...route.splice(j).reverse())
+  }
+ }
+ return route
+}
+function start(i){
+ state.level=i
+ $('level').selectedIndex=i
+ n=i+4
+ g=state.games[i]??={num:1}
+ solution=generate(g.num)
+ marks=Array.from({length:n+2},(_,j)=>solution[Math.round(j*(n*n-1)/(n+1))])
+ path=g.path??=[solution[0]]
+ $('number').textContent='Puzzel '+g.num
+ $('board').setAttribute('viewBox','0 0 '+n*100+' '+n*100)
+ render()
+}
+function render(message){
+ let full=path.length===n*n
+ let next=marks.findIndex(v=>!path.includes(v))
+ let svg=''
+ for(let i=1;i<n;i++)svg+='<path stroke="#ced9d5" stroke-width="1.6" d="M'+i*100+' 0v800M0 '+i*100+'h800"/>'
+ const px=i=>x(i)*100+50,py=i=>y(i)*100+50
+ const circle=(v,r,c)=>'<circle cx="'+px(v)+'" cy="'+py(v)+'" r="'+r+'" fill="'+c+'"/>'
+ for(let v of path)svg+=circle(v,46,'color-mix(in srgb,var(--line) 16%,transparent)')
+ svg+='<polyline stroke="var(--line)" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" fill="none" points="'+path.map(v=>px(v)+','+py(v)).join(' ')+'"/>'
+ svg+=circle(path.at(-1),23,'var(--line)')
+ marks.forEach((v,i)=>{
+ if(i===next)svg+=circle(v,39,'var(--line)')
+ svg+=circle(v,30,path.includes(v)?'var(--ink)':'#263936')+'<text x="'+px(v)+'" y="'+(py(v)+11)+'" text-anchor="middle" fill="white" style="font:650 32px system-ui">'+(i+1)+'</text>'
+ })
+ $('board').innerHTML=svg
+ $('msg').textContent=full?'Goed gedaan!':message||'Op naar '+(next+1)
+ $('count').textContent=path.length+' / '+n*n+' vakjes'
+ $('action').textContent=full?'Volgende →':'Hint'
+ $('undo').disabled=$('reset').disabled=path.length===1
+ if(!fresh)save()
+}
+function move(v,tap=false){
+ let a=path.at(-1)
+ if(v===a||v<0||v>=n*n)return
+ if(path.includes(v)){
+ if(tap||path.at(-2)===v){path.length=path.indexOf(v)+1;render()}
+ return
+ }
+ if(!near(a,v))return
+ if(marks.includes(v)&&marks.find(z=>!path.includes(z))!==v)return render('Volg de getallen op volgorde')
+ if(v===marks.at(-1)&&path.length<n*n-1)return render('Vul eerst de overige vakjes')
+ path.push(v)
+ render()
+}
+const field=$('board')
+function point(e,tap){
+ let r=field.getBoundingClientRect()
+ let a=Math.floor((e.clientX-r.left)*n/r.width),b=Math.floor((e.clientY-r.top)*n/r.height)
+ if(a<0||a>=n||b<0||b>=n)return
+ let v=a+n*b,last=path.at(-1)
+ if(!tap&&(a===x(last)||b===y(last))&&v!==last){
+ let step=Math.sign(v-last)*(a===x(last)?n:1)
+ for(let j=last+step;j!==v;j+=step){move(j);if(path.at(-1)!==j)return}
+ }
+ move(v,tap)
+}
+field.onpointerdown=e=>{field.setPointerCapture(e.pointerId);drag=true;point(e,true)}
+field.onpointermove=e=>{if(drag)point(e,false)}
+field.onlostpointercapture=()=>drag=false
+$('undo').onclick=()=>{if(path.length>1)path.pop();render()}
+$('reset').onclick=()=>{path.length=1;render()}
+$('action').onclick=()=>{
+ if(path.length===n*n){state.games[state.level]={num:g.num+1};return start(state.level)}
+ let j=path.findIndex((v,i)=>solution[i]!==v)
+ if(j>=0){if(!confirm('Voor deze hint ga je '+(path.length-j)+' stap(pen) terug naar een mogelijke oplossing. Doorgaan?'))return;path.length=j;render('Terug op een mogelijke route')}
+ else move(solution[path.length])
+}
+document.onkeydown=e=>{
+ if(document.querySelector('dialog[open]')||e.target.tagName==='SELECT')return
+ let d={ArrowLeft:-1,ArrowRight:1,ArrowUp:-n,ArrowDown:n}[e.key]
+ if(d){e.preventDefault();move(path.at(-1)+d)}
+}
+names.forEach((name,i)=>{
+ let label=name+' · '+(4+i)+'×'+(4+i)
+ $('level').add(new Option(label,i))
+ let b=document.createElement('button')
+ b.textContent=label
+ b.onclick=()=>{$('choose').close();start(i)}
+ $('choose').append(b)
+})
+$('choose').onclose=()=>{fresh=false;save()}
+$('level').onchange=e=>{start(+e.target.value);field.focus()}
+theme(state.color)
+start(state.level)
+if(fresh)$('choose').showModal()
+</script>
+</html>
