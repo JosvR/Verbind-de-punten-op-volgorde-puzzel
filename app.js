@@ -1,4 +1,4 @@
-const VERSION='V01.02.00'
+const VERSION='V01.03.00'
 document.querySelectorAll('.version').forEach(el=>el.textContent=VERSION)
 const names=['Heel makkelijk','Makkelijk','Gemiddeld','Moeilijk','Expert']
 const palettes=[['Salie','#087c73','#55cbb1'],['Zee','#27547c','#8fbfe4'],['Lavendel','#624a89','#baa6de'],['Terracotta','#8c462f','#e7a282'],['Grafiet','#27323a','#a5b0b7']]
@@ -35,7 +35,10 @@ function save(){
 
 function saveMove(){
   g.updated=Math.max(Date.now(),(g.updated??0)+1)
-  if(won)g.completed=g.num
+  if(won){
+    g.completed=g.num
+    updateProgress()
+  }
   save()
   window.dispatchEvent(new Event('punt-progress'))
 }
@@ -58,6 +61,7 @@ window.puntProgress={
     state.color=color
     state.sound=sound
     refreshGame()
+    updateProgress()
   },
   merge(rows){
     if(drag){
@@ -78,6 +82,7 @@ window.puntProgress={
       if(latest)group.level=latest.level
     }
     if(mode!==null&&(level!==profile(mode).level||boardBefore!==profile(mode).games[level]))refreshGame()
+    updateProgress()
     save()
   }
 }
@@ -153,7 +158,7 @@ $('theme').onclick=()=>{
 }
 $('help').onclick=()=>{
   const keys=['Gebruik de pijltjestoetsen om je lijn te tekenen.','Verplaats de aanwijzer met de pijltjestoetsen en kies een punt met Enter. Gebruik daarna de pijltjestoetsen om te tekenen. Druk op Escape om los te laten.','Gebruik de pijltjestoetsen en kies twee eilanden met Enter.']
-  dialog('Zo speel je',mode===null?modes.map(m=>'<h3>'+m.name+'</h3><p>'+m.rule+'</p>').join('')+'<p>Elk spel heeft vijf niveaus. Je voortgang blijft per niveau bewaard in deze browser.</p>':
+  dialog('Zo speel je',mode===null?modes.map(m=>'<h3>'+m.name+'</h3><p>'+m.rule+'</p>').join('')+'<p>De vijf balkjes tellen je opgeloste puzzels per niveau. Na elke 100 puzzels stijgt je doel met 100. Je kunt onbeperkt verder spelen.</p>':
     '<p>'+modes[mode].rule+'</p><p>'+modes[mode].help+'</p><h3>Toetsenbord</h3><p>'+keys[mode]+'</p>')
 }
 function chooseLevel(){
@@ -161,7 +166,7 @@ function chooseLevel(){
   dialog('Kies je niveau','')
   names.forEach((name,i)=>{
     const size=i+(mode===2?5:4)
-    option(name+'<span>'+size+' × '+size+'</span>',()=>start(mode,i),i===p.level)
+    option((i+1)+'. '+name+'<span>'+size+' × '+size+'</span>',()=>start(mode,i),i===p.level)
   })
 }
 $('level').onclick=chooseLevel
@@ -169,12 +174,13 @@ $('home').onclick=()=>{
   mode=null;drag=null
   $('game').hidden=true
   $('menu').hidden=false
+  updateProgress()
   window.scrollTo(0,0)
 }
 modes.forEach(({name,desc},i)=>{
   const card=document.createElement('button')
   card.className='card mode'+i
-  card.innerHTML='<span class="art">'+preview(i)+'</span><strong>'+name+'</strong><span class="desc">'+desc+'</span><span class="play">'+icon('play')+'Spelen</span>'
+  card.innerHTML='<span class="art">'+preview(i)+'</span><strong>'+name+'</strong><span class="desc">'+desc+'</span><span class="play">'+icon('play')+'Spelen</span><span class="level-bars"></span>'
   card.onclick=()=>{
     const first=!profile(i).games.some(Boolean)
     start(i)
@@ -186,6 +192,31 @@ modes.forEach(({name,desc},i)=>{
   tab.onclick=()=>{if(mode!==i)start(i)}
   $('switch').append(tab)
 })
+
+// Puzzles are generated on demand. Raise the target when the next series starts.
+function levelMeter(m,level,compact){
+  const game=profile(m).games[level]
+  const count=game?.completed??0
+  const target=100*Math.ceil((game?.num??1)/100)
+  const label=names[level]+', '+count+' van '+target+' opgelost'
+  const title=compact?'Niv. '+(level+1):'Opgelost'
+  return `<span class="meter" title="${label}" role="img" aria-label="${label}">
+    <span>${title}</span>
+    <span class="track"><span style="width:${100*count/target}%"></span></span>
+    <span>${count}/${target}</span>
+  </span>`
+}
+
+function updateProgress(){
+  if(mode===null){
+    Array.from($('cards').children).forEach((card,m)=>{
+      card.querySelector('.level-bars').innerHTML=names.map((_,level)=>levelMeter(m,level,true)).join('')
+    })
+  }else{
+    $('level-progress').innerHTML=levelMeter(mode,profile(mode).level,false)
+  }
+}
+updateProgress()
 
 const initial=()=>mode===0?[puzzle.marks[0]]:mode===1?puzzle.ends.map(()=>[]):puzzle.edges.map(()=>0)
 function start(m,level=profile(m).level,scroll=true){
@@ -209,6 +240,7 @@ function start(m,level=profile(m).level,scroll=true){
   board.setAttribute('aria-label',modes[m].name+' – puzzelveld van '+n+' bij '+n)
   render()
   if(won)g.completed=g.num
+  updateProgress()
   save()
   if(scroll)window.scrollTo(0,0)
 }
