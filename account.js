@@ -34,7 +34,9 @@ function showAccount(){
     }
     option('Nu synchroniseren',()=>{showAccount();sync()})
     option('Uitloggen',async()=>{
+      clearTimeout(timer)
       await syncing
+      await sync()
       const {error}=await client.auth.signOut({scope:'local'})
       if(error){status='Uitloggen lukt momenteel niet.';showAccount()}
     })
@@ -101,19 +103,22 @@ async function sync(){
   return syncing
 }
 
-function queueSync(){
+function queueSync(event){
   if(!player)return
   clearTimeout(timer)
   timer=setTimeout(async()=>{
     await syncing
     sync()
-  },700)
+  },event?.detail?.solved?0:700)
 }
 account.onclick=showAccount
 window.addEventListener('punt-progress',queueSync)
 window.addEventListener('online',queueSync)
 document.addEventListener('visibilitychange',()=>{
-  if(!document.hidden)queueSync()
+  if(document.hidden&&player){
+    clearTimeout(timer)
+    sync()
+  }else queueSync()
 })
 setInterval(()=>{if(!document.hidden)queueSync()},45000)
 const callback=new URLSearchParams(location.hash.slice(1))

@@ -1,5 +1,6 @@
-const VERSION='V01.03.00'
+const VERSION='V01.04.00'
 document.querySelectorAll('.version').forEach(el=>el.textContent=VERSION)
+const LEVEL_SIZE=100
 const names=['Heel makkelijk','Makkelijk','Gemiddeld','Moeilijk','Expert']
 const palettes=[['Salie','#087c73','#55cbb1'],['Zee','#27547c','#8fbfe4'],['Lavendel','#624a89','#baa6de'],['Terracotta','#8c462f','#e7a282'],['Grafiet','#27323a','#a5b0b7']]
 const modes=[
@@ -31,6 +32,7 @@ let mode=null, puzzle,g,n, active=-1, cursor=-1, drag=null, won=false, audio, st
 function save(){
   try{Progress.save(state,userId);storageWarning=false}
   catch{storageWarning=true}
+  $('storage-warning').hidden=!storageWarning
 }
 
 function saveMove(){
@@ -40,7 +42,7 @@ function saveMove(){
     updateProgress()
   }
   save()
-  window.dispatchEvent(new Event('punt-progress'))
+  window.dispatchEvent(new CustomEvent('punt-progress',{detail:{solved:won}}))
 }
 
 function refreshGame(){
@@ -81,7 +83,7 @@ window.puntProgress={
       const latest=Progress.rows(state).filter(row=>row.mode===m).sort((a,b)=>b.updated-a.updated)[0]
       if(latest)group.level=latest.level
     }
-    if(mode!==null&&(level!==profile(mode).level||boardBefore!==profile(mode).games[level]))refreshGame()
+    if(mode!==null&&(finished(mode,level)||level!==profile(mode).level||boardBefore!==profile(mode).games[level]))refreshGame()
     updateProgress()
     save()
   }
@@ -136,7 +138,7 @@ function option(label,fn,selected=false){
   $('content').append(button)
 }
 $('results').onclick=()=>{
-  const results=Progress.results(state)
+  const results=Progress.results(state).map(group=>group.map(count=>Math.min(count,LEVEL_SIZE)))
   const total=results.flat().reduce((sum,count)=>sum+count,0)
   const summary=total===1?'1 puzzel opgelost':total+' puzzels opgelost'
   const note=storageWarning?'Opslaan lukt momenteel niet in deze browser.':
@@ -158,7 +160,7 @@ $('theme').onclick=()=>{
 }
 $('help').onclick=()=>{
   const keys=['Gebruik de pijltjestoetsen om je lijn te tekenen.','Verplaats de aanwijzer met de pijltjestoetsen en kies een punt met Enter. Gebruik daarna de pijltjestoetsen om te tekenen. Druk op Escape om los te laten.','Gebruik de pijltjestoetsen en kies twee eilanden met Enter.']
-  dialog('Zo speel je',mode===null?modes.map(m=>'<h3>'+m.name+'</h3><p>'+m.rule+'</p>').join('')+'<p>De vijf balkjes tellen je opgeloste puzzels per niveau. Na elke 100 puzzels stijgt je doel met 100. Je kunt onbeperkt verder spelen.</p>':
+  dialog('Zo speel je',mode===null?modes.map(m=>'<h3>'+m.name+'</h3><p>'+m.rule+'</p>').join('')+'<p>De vijf balkjes tellen je opgeloste puzzels per niveau. Los alle 100 puzzels van een niveau op om een beker te verdienen. Daarna ga je door naar het volgende open niveau.</p>':
     '<p>'+modes[mode].rule+'</p><p>'+modes[mode].help+'</p><h3>Toetsenbord</h3><p>'+keys[mode]+'</p>')
 }
 function chooseLevel(){
@@ -166,7 +168,10 @@ function chooseLevel(){
   dialog('Kies je niveau','')
   names.forEach((name,i)=>{
     const size=i+(mode===2?5:4)
-    option((i+1)+'. '+name+'<span>'+size+' × '+size+'</span>',()=>start(mode,i),i===p.level)
+    const done=finished(mode,i)
+    const detail=done?'🏆 100/100':size+' × '+size
+    option((i+1)+'. '+name+'<span>'+detail+'</span>',()=>start(mode,i),i===p.level)
+    $('content').lastElementChild.disabled=done
   })
 }
 $('level').onclick=chooseLevel
@@ -193,15 +198,73 @@ modes.forEach(({name,desc},i)=>{
   $('switch').append(tab)
 })
 
-// Puzzles are generated on demand. Raise the target when the next series starts.
+function finished(m,level){
+  return profile(m).games[level]?.completed>=LEVEL_SIZE
+}
+
+function openLevel(m,from){
+  for(let offset=0;offset<names.length;offset++){
+    const level=(from+offset)%names.length
+    if(!finished(m,level))return level
+  }
+  return -1
+}
+
+function showAward(m,level,next){
+  const allDone=next===-1
+  const title=allDone?modes[m].name+' uitgespeeld!':names[level]+' voltooid!'
+  const total=allDone?names.length*LEVEL_SIZE:LEVEL_SIZE
+  const subtitle=allDone?'Alle vijf niveaus voltooid':modes[m].name+' · Niveau '+(level+1)
+  dialog(title,`<div class="award">
+    <div class="cup" aria-hidden="true">🏆</div>
+    <strong>${total} van ${total}</strong>
+    <p>${subtitle}</p>
+    <button class="primary" id="continue-game">${allDone?'Kies een ander spel':'Verder met '+names[next]}</button>
+  </div>`)
+  $('continue-game').onclick=()=>popup.close()
+  $('continue-game').focus()
+}
+
+// A rising sparkle with a lingering metallic ring, using the game's sound setting.
+function awardSound(){
+  if(!state.sound||!window.AudioContext)return
+  try{
+    audio??=new AudioContext()
+    if(audio.state==='suspended')audio.resume()
+    for(const [i,hz] of [880,1420,2190,3160,4280].entries()){
+      const tone=audio.createOscillator()
+      const gain=audio.createGain()
+      const t=audio.currentTime+i*.085
+      tone.frequency.setValueAtTime(hz*.65,t)
+      tone.frequency.exponentialRampToValueAtTime(hz,t+.09)
+      gain.gain.setValueAtTime(.0001,t)
+      gain.gain.exponentialRampToValueAtTime(.066/(i+1),t+.03)
+      gain.gain.exponentialRampToValueAtTime(.0001,t+1.35)
+      tone.connect(gain).connect(audio.destination)
+      tone.start(t)
+      tone.stop(t+1.4)
+    }
+  }catch{}
+}
+
+function finishLevel(){
+  const m=mode,level=profile(m).level
+  const next=openLevel(m,level+1)
+  awardSound()
+  if(next===-1)$('home').click()
+  else start(m,next)
+  showAward(m,level,next)
+}
+
+
 function levelMeter(m,level,compact){
   const game=profile(m).games[level]
-  const count=game?.completed??0
-  const target=100*Math.ceil((game?.num??1)/100)
+  const target=LEVEL_SIZE
+  const count=Math.min(game?.completed??0,target)
   const label=names[level]+', '+count+' van '+target+' opgelost'
   const title=compact?'Niv. '+(level+1):'Opgelost'
   return `<span class="meter" title="${label}" role="img" aria-label="${label}">
-    <span>${title}</span>
+    <span>${count===target?'🏆 ':''}${title}</span>
     <span class="track"><span style="width:${100*count/target}%"></span></span>
     <span>${count}/${target}</span>
   </span>`
@@ -220,6 +283,12 @@ updateProgress()
 
 const initial=()=>mode===0?[puzzle.marks[0]]:mode===1?puzzle.ends.map(()=>[]):puzzle.edges.map(()=>0)
 function start(m,level=profile(m).level,scroll=true){
+  level=openLevel(m,level)
+  if(level===-1){
+    $('home').click()
+    showAward(m,0,-1)
+    return
+  }
   mode=m; active=cursor=-1;drag=null
   const p=profile(mode)
   p.level=level
@@ -325,7 +394,8 @@ function change(next,selected=-1,message){
   render(message)
   saveMove()
   if(won&&!before){
-    chime([523,659,784,1047])
+    if(g.num===LEVEL_SIZE)finishLevel()
+    else chime([523,659,784,1047])
     const confetti=document.createElement('div')
     confetti.id='confetti'
     for(let i=0;i<55;i++){
@@ -333,7 +403,8 @@ function change(next,selected=-1,message){
       piece.style.cssText='left:'+Math.random()*100+'%;background:'+colors[i%colors.length]+';animation-delay:'+Math.random()*.55+'s'
       confetti.append(piece)
     }
-    document.body.append(confetti)
+    const container=popup.open?popup:document.body
+    container.append(confetti)
     setTimeout(()=>confetti.remove(),2400)
   }
 }
@@ -355,13 +426,13 @@ function numberMove(v,tap){
   if(marks.includes(v)&&marks.find(z=>!p.includes(z))!==v)return render('Volg de volgorde')
   if(v===marks.at(-1)&&p.length<n*n-1)return render('Vul eerst alle vakjes')
   change([...p,v])
-  if(!won&&marks.includes(v))chime()
+  if(!popup.open&&!won&&marks.includes(v))chime()
 }
 function setPair(i,path,message){
   const next=g.path.slice()
   next[i]=path
   change(next,complete(path,i)?-1:i,message)
-  if(complete(path,i)&&!won)chime([523,784])
+  if(!popup.open&&complete(path,i)&&!won)chime([523,784])
 }
 function pairMove(v,tap){
   const paths=g.path, end=puzzle.ends.findIndex(pair=>pair.includes(v))
@@ -400,12 +471,13 @@ function bridgeMove(v){
   if(full&&!next[i])return render('Eiland heeft al genoeg bruggen')
   next[i]=full?0:(next[i]+1)%3
   change(next)
-  if(!won&&next[i])chime()
+  if(!popup.open&&!won&&next[i])chime()
 }
 
 function hint(){
   const p=g.path,s=puzzle.solution
   if(won){
+    if(g.num>=LEVEL_SIZE)return finishLevel()
     const profileNow=profile(mode)
     profileNow.games[profileNow.level]={num:g.num+1,completed:g.num,updated:g.updated}
     start(mode)
@@ -469,7 +541,7 @@ board.onpointermove=e=>{
   while(a!==v){
     a+=step
     move(a,false)
-    if(tip()!==a)break
+    if(!drag||tip()!==a)break
   }
 }
 board.onpointerup=e=>{
