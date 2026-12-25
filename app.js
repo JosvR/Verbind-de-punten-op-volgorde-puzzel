@@ -1,4 +1,4 @@
-const VERSION='V01.01.00'
+const VERSION='V01.02.00'
 document.querySelectorAll('.version').forEach(el=>el.textContent=VERSION)
 const names=['Heel makkelijk','Makkelijk','Gemiddeld','Moeilijk','Expert']
 const palettes=[['Salie','#087c73','#55cbb1'],['Zee','#27547c','#8fbfe4'],['Lavendel','#624a89','#baa6de'],['Terracotta','#8c462f','#e7a282'],['Grafiet','#27323a','#a5b0b7']]
@@ -24,21 +24,66 @@ const colors=['#ed4266','#286de6','#009778','#f28917','#8247d7','#09899e','#a34b
 const symbols=['●','◆','▲','★','✚','■','♥']
 const colorNames=['Rood','Blauw','Groen','Oranje','Paars','Turkoois','Bruin']
 const board=$('board'), popup=$('popup')
-let state={level:0,color:0,games:[],sound:false}
-try { Object.assign(state,JSON.parse(localStorage.getItem('punt-v1'))) } catch {}
-state.extra??=[{level:0,games:[]},{level:0,games:[]}]
-const profile=m=>m===0?state:state.extra[m-1]
+let state=Progress.load(), userId=null
+const profile=m=>Progress.profile(state,m)
 let mode=null, puzzle,g,n, active=-1, cursor=-1, drag=null, won=false, audio, storageWarning=false
 
 function save(){
-  try{localStorage.setItem('punt-v1',JSON.stringify(state))}
-  catch{
-    if(!storageWarning){
-      storageWarning=true
-      $('rule').textContent+=' Voortgang opslaan lukt niet in deze browser.'
+  try{Progress.save(state,userId);storageWarning=false}
+  catch{storageWarning=true}
+}
+
+function saveMove(){
+  g.updated=Math.max(Date.now(),(g.updated??0)+1)
+  if(won)g.completed=g.num
+  save()
+  window.dispatchEvent(new Event('punt-progress'))
+}
+
+function refreshGame(){
+  if(mode===null)return
+  start(mode,profile(mode).level,false)
+}
+
+window.puntProgress={
+  get rows(){return Progress.rows(state)},
+  get guestRows(){return Progress.rows(Progress.load())},
+  get userId(){return userId},
+  switchUser(next){
+    if(userId===next)return
+    const {color,sound}=state
+    drag=null
+    userId=next
+    state=Progress.load(userId)
+    state.color=color
+    state.sound=sound
+    refreshGame()
+  },
+  merge(rows){
+    if(drag){
+      const owner=userId
+      board.addEventListener('lostpointercapture',()=>{
+        if(userId===owner)window.puntProgress.merge(rows)
+      },{once:true})
+      return
     }
+    const level=mode===null?null:profile(mode).level
+    const boardBefore=mode===null?null:profile(mode).games[level]
+    const playedModes=new Set(Progress.rows(state).map(row=>row.mode))
+    if(!Progress.merge(state,rows))return
+    for(let m=0;m<modes.length;m++){
+      const group=profile(m)
+      if(playedModes.has(m))continue
+      const latest=Progress.rows(state).filter(row=>row.mode===m).sort((a,b)=>b.updated-a.updated)[0]
+      if(latest)group.level=latest.level
+    }
+    if(mode!==null&&(level!==profile(mode).level||boardBefore!==profile(mode).games[level]))refreshGame()
+    save()
   }
 }
+window.addEventListener('storage',event=>{
+  if(event.key===(userId?'punt-v1:'+userId:'punt-v1'))window.puntProgress.merge(Progress.rows(Progress.load(userId)))
+})
 
 function theme(i){
   state.color=i
@@ -84,6 +129,18 @@ function option(label,fn,selected=false){
   button.setAttribute('aria-pressed',selected)
   button.onclick=()=>{popup.close();fn()}
   $('content').append(button)
+}
+$('results').onclick=()=>{
+  const results=Progress.results(state)
+  const total=results.flat().reduce((sum,count)=>sum+count,0)
+  const summary=total===1?'1 puzzel opgelost':total+' puzzels opgelost'
+  const note=storageWarning?'Opslaan lukt momenteel niet in deze browser.':
+    userId?'Bekijk je synchronisatiestatus onder Account.':'Opgeslagen in deze browser.'
+  dialog('Mijn resultaten','<p><strong>'+summary+'</strong> · '+note+'</p>'+
+    modes.map(({name},mode)=>'<h3>'+name+'</h3><dl class="result-list">'+
+      names.map((level,i)=>'<div><dt>'+level+'</dt><dd>'+results[mode][i]+'</dd></div>').join('')+
+      '</dl>').join(''))
+  option(userId?'Account':'Inloggen om overal verder te spelen',()=>$('account').click())
 }
 $('close').onclick=()=>popup.close()
 popup.onclick=e=>{if(e.target===popup){
@@ -131,7 +188,7 @@ modes.forEach(({name,desc},i)=>{
 })
 
 const initial=()=>mode===0?[puzzle.marks[0]]:mode===1?puzzle.ends.map(()=>[]):puzzle.edges.map(()=>0)
-function start(m,level=profile(m).level){
+function start(m,level=profile(m).level,scroll=true){
   mode=m; active=cursor=-1;drag=null
   const p=profile(mode)
   p.level=level
@@ -140,6 +197,7 @@ function start(m,level=profile(m).level){
   n=puzzle.n
   g.path??=initial()
   g.history??=[]
+  g.completed??=g.num-1
   $('menu').hidden=true
   $('game').hidden=false
   $('game').className='mode'+m
@@ -150,8 +208,9 @@ function start(m,level=profile(m).level){
   board.setAttribute('viewBox','0 0 '+n*100+' '+n*100)
   board.setAttribute('aria-label',modes[m].name+' – puzzelveld van '+n+' bij '+n)
   render()
+  if(won)g.completed=g.num
   save()
-  window.scrollTo(0,0)
+  if(scroll)window.scrollTo(0,0)
 }
 
 const x=v=>v%n*100+50, y=v=>Math.floor(v/n)*100+50
@@ -232,7 +291,7 @@ function change(next,selected=-1,message){
   g.path=next
   active=selected
   render(message)
-  save()
+  saveMove()
   if(won&&!before){
     chime([523,659,784,1047])
     const confetti=document.createElement('div')
@@ -250,7 +309,7 @@ $('undo').onclick=()=>{
   if(g.history.length)[g.path,active]=g.history.pop()
   else if(mode===0&&g.path.length>1)g.path.pop()
   cursor=-1
-  render();save()
+  render();saveMove()
 }
 $('reset').onclick=()=>change(initial())
 function numberMove(v,tap){
@@ -316,8 +375,9 @@ function hint(){
   const p=g.path,s=puzzle.solution
   if(won){
     const profileNow=profile(mode)
-    profileNow.games[profileNow.level]={num:g.num+1}
-    return start(mode)
+    profileNow.games[profileNow.level]={num:g.num+1,completed:g.num,updated:g.updated}
+    start(mode)
+    return saveMove()
   }
   // Give one step towards a known solution. If a move conflicts, undo only
   // the divergent part. The player's previous attempt stays in the undo stack.

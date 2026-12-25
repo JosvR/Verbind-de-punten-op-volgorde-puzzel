@@ -151,3 +151,16 @@ h2{font-size:1.55rem;font-weight:1000;margin:0 20px 15px 0;letter-spacing:-.04em
 #close{top:26px;right:13px}
 #popup h2{margin-right:26px}
 #sky{overflow:hidden}
+#account{width:fit-content;max-width:100%;margin:24px auto 0;padding-inline:16px}
+.result-list{margin:0 0 14px}
+.result-list div{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px solid #d8e4ed}
+.result-list dd{margin:0;font-variant-numeric:tabular-nums}
+.account-form{display:grid;gap:10px}
+.account-form input{width:100%;border:1px solid #809caf;border-radius:10px;padding:10px;font:inherit;color:inherit}
+#account-status{overflow-wrap:anywhere}
+@media(max-width:420px){
+  header{padding-inline:12px}
+  .tools{gap:5px}
+  .tools button{width:35px;height:35px}
+  #home{gap:6px}
+}

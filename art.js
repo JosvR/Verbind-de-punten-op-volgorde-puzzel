@@ -1,5 +1,6 @@
 const $=id=>document.getElementById(id)
 const icons={
+  results:'<path d="M4 20h16M6 17v-4h3v4m2 0V9h3v8m2 0V5h3v12"/>',
   palette:'<path d="M12 3a9 9 0 1 0 0 18c4 0-1-6 4-6h1c6 0 5-12-5-12Z"/><path stroke-width="3" d="M7 13h.1M9 8.5h.1M14 8h.1M17 11h.1"/>',
   help:'<circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 5 2c-1 1-2 1-2 2.5M12 17h.01"/>',
   sound:'<path d="M3 9h4l5-4v14l-5-4H3ZM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/>',
