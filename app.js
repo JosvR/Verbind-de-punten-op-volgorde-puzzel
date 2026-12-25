@@ -1,7 +1,7 @@
-const VERSION='V01.04.00'
+const VERSION='V01.04.01'
 document.querySelectorAll('.version').forEach(el=>el.textContent=VERSION)
 const LEVEL_SIZE=100
-const names=['Heel makkelijk','Makkelijk','Gemiddeld','Moeilijk','Expert']
+const names=['Niveau 1','Niveau 2','Niveau 3','Niveau 4','Niveau 5']
 const palettes=[['Salie','#087c73','#55cbb1'],['Zee','#27547c','#8fbfe4'],['Lavendel','#624a89','#baa6de'],['Terracotta','#8c462f','#e7a282'],['Grafiet','#27323a','#a5b0b7']]
 const modes=[
   {
@@ -170,7 +170,7 @@ function chooseLevel(){
     const size=i+(mode===2?5:4)
     const done=finished(mode,i)
     const detail=done?'🏆 100/100':size+' × '+size
-    option((i+1)+'. '+name+'<span>'+detail+'</span>',()=>start(mode,i),i===p.level)
+    option(name+'<span>'+detail+'</span>',()=>start(mode,i),i===p.level)
     $('content').lastElementChild.disabled=done
   })
 }
@@ -214,12 +214,12 @@ function showAward(m,level,next){
   const allDone=next===-1
   const title=allDone?modes[m].name+' uitgespeeld!':names[level]+' voltooid!'
   const total=allDone?names.length*LEVEL_SIZE:LEVEL_SIZE
-  const subtitle=allDone?'Alle vijf niveaus voltooid':modes[m].name+' · Niveau '+(level+1)
+  const subtitle=allDone?'Alle vijf niveaus voltooid':modes[m].name
   dialog(title,`<div class="award">
     <div class="cup" aria-hidden="true">🏆</div>
     <strong>${total} van ${total}</strong>
     <p>${subtitle}</p>
-    <button class="primary" id="continue-game">${allDone?'Kies een ander spel':'Verder met '+names[next]}</button>
+    <button class="primary" id="continue-game">${allDone?'Kies een ander spel':'Verder met '+names[next].toLowerCase()}</button>
   </div>`)
   $('continue-game').onclick=()=>popup.close()
   $('continue-game').focus()
